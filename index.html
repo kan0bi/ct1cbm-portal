@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CT1CBM • IM58IR — Telemetria Real (Dark Edition)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    :root {
+      --bg-body: #070b12;
+      --bg-surface: #0e1522;
+      --bg-card: #131c2e;
+      --bg-card-hover: #182338;
+      --border-subtle: rgba(148, 163, 184, 0.14);
+      --border-accent: rgba(56, 189, 248, 0.35);
+
+      --text-primary: #f1f5f9;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+
+      --accent-cyan: #38bdf8;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+
+      --radius: 12px;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: radial-gradient(circle at 15% 0%, #101b33 0%, var(--bg-body) 55%);
+      color: var(--text-primary);
+      line-height: 1.5;
+      min-height: 100vh;
+    }
+
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    .topbar {
+      background: rgba(7, 11, 18, 0.92);
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 8px 24px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--accent-emerald);
+      font-weight: 600;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-emerald);
+      box-shadow: 0 0 10px var(--accent-emerald);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.85); }
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      background: rgba(14, 21, 34, 0.88);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .header-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 14px; }
+
+    .brand-badge {
+      background: linear-gradient(135deg, #0284c7, #1d4ed8);
+      color: #fff;
+      font-weight: 700;
+      font-size: 1rem;
+      padding: 8px 12px;
+      border-radius: 8px;
+      letter-spacing: 0.05em;
+      box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+    }
+
+    .brand-title h1 { font-size: 1.15rem; font-weight: 700; }
+    .brand-title span { font-size: 0.78rem; color: var(--text-secondary); }
+
+    nav { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .nav-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .nav-btn:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+    .nav-btn.active {
+      color: var(--accent-cyan);
+      background: rgba(56, 189, 248, 0.1);
+      border-color: var(--border-accent);
+    }
+
+    main { max-width: 1360px; margin: 0 auto; padding: 24px; }
+
+    .section-view { display: none; animation: fadeIn 0.2s ease; }
+    .section-view.active { display: block; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(5px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .section-header h2 { font-size: 1.35rem; font-weight: 600; }
+    .section-header p { color: var(--text-secondary); font-size: 0.88rem; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 22px;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius);
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .kpi-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .kpi-value { font-size: 1.95rem; font-weight: 700; color: var(--text-primary); line-height: 1.15; }
+    .kpi-sub {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tag {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .tag-cyan { background: rgba(56, 189, 248, 0.14); color: var(--accent-cyan); }
+    .tag-emerald { background: rgba(16, 185, 129, 0.14); color: var(--accent-emerald); }
+    .tag-amber { background: rgba(245, 158, 11, 0.14); color: var(--accent-amber); }
+    .tag-rose { background: rgba(244, 63, 94, 0.14); color: var(--accent-rose); }
+
+    .dashboard-split {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 20px;
+      margin-bottom: 22px;
+    }
+
+    @media (max-width: 960px) { .dashboard-split { grid-template-columns: 1fr; } }
+
+    .pill-group {
+      display: inline-flex;
+      background: var(--bg-surface);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border-subtle);
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .pill-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .pill-btn.active {
+      background: var(--accent-cyan);
+      color: #07101d;
+      font-weight: 600;
+    }
+
+    canvas { width: 100%; height: 250px; display: block; }
+
+    .records-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
+    .records-table th, .records-table td {
+      padding: 9px 6px;
+      border-bottom: 1px solid var(--border-subtle);
+      text-align: left;
+    }
+    .records-table th {
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+    }
+    .records-table td:last-child { text-align: right; color: var(--text-secondary); }
+
+    .dmr-grid { display: grid; grid-template-columns: 1.3fr 1.7fr; gap: 20px; }
+    @media (max-width: 900px) { .dmr-grid { grid-template-columns: 1fr; } }
+
+    .tg-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .tg-btn {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 10px 12px;
+      text-align: left;
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tg-btn:hover { border-color: var(--accent-cyan); background: var(--bg-card-hover); }
+    .tg-btn.active { border-color: var(--accent-emerald); background: rgba(16, 185, 129, 0.12); }
+    .tg-btn small { display: block; color: var(--text-secondary); font-size: 0.74rem; margin-top: 2px; }
+
+    .log-box {
+      background: #070b12;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      padding: 12px;
+      height: 290px;
+      overflow-y: auto;
+      font-size: 0.77rem;
+      color: var(--text-secondary);
+      margin-top: 14px;
+    }
+    .log-line { padding: 5px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.12); }
+
+    .maps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+
+    .map-container {
+      width: 100%;
+      height: 410px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      background: #070b12;
+      z-index: 1;
+    }
+
+    .iframe-wrap {
+      width: 100%;
+      height: 410px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+      background: #070b12;
+    }
+    .iframe-wrap iframe { width: 100%; height: 100%; border: 0; }
+
+    .btn-primary {
+      background: var(--accent-cyan);
+      color: #06101f;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.84rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-outline:hover { border-color: var(--accent-cyan); color: var(--accent-cyan); }
+
+    .source-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 14px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      margin-bottom: 18px;
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+
+    .input-dark {
+      background: #070b12;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-primary);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      width: 310px;
+      max-width: 100%;
+    }
+
+    footer {
+      max-width: 1360px;
+      margin: 24px auto 0;
+      padding: 20px 24px 36px;
+      border-top: 1px solid var(--border-subtle);
+      color: var(--text-muted);
+      font-size: 0.82rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="topbar">
+    <div style="display:flex; align-items:center; gap:16px; flex-wrap:wrap;">
+      <span class="status-pill"><span class="pulse-dot"></span> TELEMETRIA EM DIRETO • CASCAIS, PT</span>
+      <span class="mono">GRID: IM58IR</span>
+      <span class="mono">38.697°N 9.422°W</span>
+    </div>
+    <div class="mono" id="live-clocks">UTC --:--:-- | LISBOA --:--:--</div>
+  </div>
+
+  <header>
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-badge mono">CT1CBM</div>
+        <div class="brand-title">
+          <h1>Portal Meteorológico &amp; Rádio Amador</h1>
+          <span>Cascais • Dados Reais em Tempo Real</span>
+        </div>
+      </div>
+
+      <nav id="main-nav">
+        <button class="nav-btn active" data-target="weather">Meteorologia</button>
+        <button class="nav-btn" data-target="dmr">DMR BrandMeister</button>
+        <button class="nav-btn" data-target="windy">Radar &amp; Windy</button>
+        <button class="nav-btn" data-target="tracking">ISS / ADS-B / AIS</button>
+        <button class="nav-btn" data-target="records">Redes &amp; Fontes</button>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+
+    <!-- 1. METEOROLOGIA REAL -->
+    <section id="weather" class="section-view active">
+      <div class="source-bar">
+        <div>
+          <strong style="color:var(--accent-cyan);">Fonte ativa:</strong>
+          <span id="weather-source-label" class="mono">A ligar à estação CT1CBM...</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <input type="text" id="clientraw-url" class="input-dark mono" value="https://ct1cbm.net/wdl/clientraw.txt" />
+          <button class="btn-primary" id="reload-weather-btn">Atualizar</button>
+        </div>
+      </div>
+
+      <div class="section-header">
+        <div>
+          <h2>Condições Atuais — Cascais (IM58IR)</h2>
+          <p>Estado atual: <strong id="wmo-desc" style="color:var(--accent-cyan)">A obter leitura...</strong></p>
+        </div>
+        <div class="pill-group" id="metric-selector">
+          <button class="pill-btn active" data-metric="baro">Barómetro</button>
+          <button class="pill-btn" data-metric="temp">Temperatura</button>
+          <button class="pill-btn" data-metric="hum">Humidade</button>
+          <button class="pill-btn" data-metric="solar">Radiação Solar</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="kpi-label">Temperatura <span class="tag tag-amber">Exterior</span></div>
+          <div class="kpi-value mono" id="kpi-temp">--.- °C</div>
+          <div class="kpi-sub">
+            <span id="kpi-feels">Sensação: --.- °C</span>
+            <span id="kpi-dew">Orvalho: --.- °C</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label">Barómetro <span class="tag tag-cyan" id="kpi-baro-trend">---</span></div>
+          <div class="kpi-value mono" id="kpi-baro">----.- hPa</div>
+          <div class="kpi-sub">
+            <span id="kpi-baro-delta">Variação 1h: --</span>
+            <span id="kpi-baro-minmax">31d: -- / --</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label">Vento &amp; Rajada <span class="tag tag-emerald" id="kpi-wind-dir">---</span></div>
+          <div class="kpi-value mono" id="kpi-wind">--.- km/h</div>
+          <div class="kpi-sub">
+            <span id="kpi-gust">Rajada: --.- km/h</span>
+            <span id="kpi-wind-deg">Azimute: ---°</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label">Humidade / Chuva / Solar <span class="tag tag-cyan" id="kpi-uv">UV --</span></div>
+          <div class="kpi-value mono" id="kpi-hum">-- %</div>
+          <div class="kpi-sub">
+            <span id="kpi-rain">Precip.: -- mm</span>
+            <span id="kpi-solar">Solar: -- W/m²</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="dashboard-split">
+        <div class="card">
+          <div class="section-header" style="margin-bottom:12px;">
+            <div>
+              <h3 id="chart-title" style="font-size:1rem;">A carregar série histórica...</h3>
+              <p id="chart-subtitle" style="font-size:0.78rem; color:var(--text-muted);"></p>
+            </div>
+            <div class="pill-group" id="range-selector">
+              <button class="pill-btn" data-range="6h">6h</button>
+              <button class="pill-btn active" data-range="24h">24h</button>
+              <button class="pill-btn" data-range="7d">7d</button>
+              <button class="pill-btn" data-range="31d">31d</button>
+            </div>
+          </div>
+          <canvas id="weatherChart"></canvas>
+        </div>
+
+        <div class="card">
+          <h3 style="font-size:1rem; margin-bottom:12px;">Extremos Reais (Últimos 31 Dias)</h3>
+          <table class="records-table">
+            <thead>
+              <tr><th>Parâmetro</th><th>Valor</th><th>Data</th></tr>
+            </thead>
+            <tbody id="extremes-tbody">
+              <tr><td colspan="3" style="color:var(--text-muted)">A calcular registos reais...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. DMR BRANDMEISTER REAL -->
+    <section id="dmr" class="section-view">
+      <div class="section-header">
+        <div>
+          <h2>BrandMeister Portugal — LastHeard em Tempo Real</h2>
+          <p>Ligação direta ao fluxo Socket.IO oficial (<span class="mono">api.brandmeister.network/lh/socket.io</span>)</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <a class="btn-primary" href="https://hose.brandmeister.network/" target="_blank" rel="noopener">Abrir Áudio HoseLine ↗</a>
+          <button class="btn-outline" id="clear-dmr-log">Limpar Registo</button>
+        </div>
+      </div>
+
+      <div class="dmr-grid">
+        <div class="card">
+          <div class="kpi-label">
+            <span>Filtro / Grupo em Escuta</span>
+            <span class="tag tag-amber" id="dmr-conn-badge">A LIGAR...</span>
+          </div>
+          <div class="kpi-value mono" id="active-tg-title" style="font-size:1.45rem;">TG 268 • Portugal</div>
+          <p style="color:var(--text-secondary); font-size:0.86rem; margin-top:8px;" id="active-tg-source">
+            A aguardar transmissão real neste grupo...
+          </p>
+          <p class="mono" style="color:var(--text-muted); font-size:0.78rem; margin-top:4px;" id="active-tg-meta">
+            Repetidor / Hotspot: -- | Estado: Em espera
+          </p>
+
+          <div class="log-box mono" id="dmr-log">
+            <div class="log-line">[SYS] A estabelecer ligação WebSocket com api.brandmeister.network...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label"><span>Selecionar Filtro de Talkgroup</span><span class="mono" id="dmr-pkt-count">0 eventos recebidos</span></div>
+          <div class="tg-list" id="tg-grid">
+            <button class="tg-btn" data-tg="ALL_PT" data-name="Todos PT (268*)"><strong class="mono">268* PT</strong><small>Todo o tráfego PT</small></button>
+            <button class="tg-btn active" data-tg="268" data-name="Portugal"><strong class="mono">TG 268</strong><small>Portugal</small></button>
+            <button class="tg-btn" data-tg="91" data-name="Mundial"><strong class="mono">TG 91</strong><small>Mundial</small></button>
+            <button class="tg-btn" data-tg="915" data-name="Língua Portuguesa"><strong class="mono">TG 915</strong><small>Língua Portuguesa</small></button>
+            <button class="tg-btn" data-tg="2681" data-name="Norte"><strong class="mono">TG 2681</strong><small>Norte</small></button>
+            <button class="tg-btn" data-tg="2682" data-name="Centro"><strong class="mono">TG 2682</strong><small>Centro</small></button>
+            <button class="tg-btn" data-tg="2683" data-name="Capital"><strong class="mono">TG 2683</strong><small>Capital</small></button>
+            <button class="tg-btn" data-tg="2684" data-name="Alentejo"><strong class="mono">TG 2684</strong><small>Alentejo</small></button>
+            <button class="tg-btn" data-tg="2685" data-name="Algarve"><strong class="mono">TG 2685</strong><small>Algarve</small></button>
+            <button class="tg-btn" data-tg="2686" data-name="Açores"><strong class="mono">TG 2686</strong><small>Açores</small></button>
+            <button class="tg-btn" data-tg="2687" data-name="Madeira"><strong class="mono">TG 2687</strong><small>Madeira</small></button>
+            <button class="tg-btn" data-tg="268912" data-name="DSTAR / DMR / YSF"><strong class="mono">TG 268912</strong><small>Multimodo</small></button>
+            <button class="tg-btn" data-tg="ALL" data-name="Global (Sem filtro)"><strong class="mono">GLOBAL</strong><small>Todas as chamadas</small></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. RADAR REAL & WINDY -->
+    <section id="windy" class="section-view">
+      <div class="section-header">
+        <div>
+          <h2>Radar de Precipitação Real &amp; Vento (Windy)</h2>
+          <p>Camada de radar em tempo real via <span class="mono">RainViewer API</span> e modelo ECMWF via Windy</p>
+        </div>
+        <span class="mono tag tag-cyan" id="radar-timestamp">Radar: A carregar...</span>
+      </div>
+
+      <div class="maps-grid">
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:0.95rem;">Radar de Precipitação (Modo Escuro)</strong>
+            <button class="btn-outline" id="refresh-radar-btn">Atualizar Radar</button>
+          </div>
+          <div id="radar-map" class="map-container"></div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="font-size:0.95rem;">Windy — Vento em Cascais</strong>
+            <a class="btn-outline" href="https://www.windy.com/38.697/-9.422?38.697,-9.422,7" target="_blank" rel="noopener">Ecrã Inteiro ↗</a>
+          </div>
+          <div class="iframe-wrap">
+            <iframe
+              title="Mapa Windy Cascais"
+              src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=km%2Fh&zoom=6&overlay=wind&product=ecmwf&level=surface&lat=38.697&lon=-9.422">
+            </iframe>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. ISS REAL + ADS-B + MARINE TRAFFIC -->
+    <section id="tracking" class="section-view">
+      <div class="section-header">
+        <div>
+          <h2>ISS Live Tracking Real &amp; Tráfego Aéreo / Marítimo</h2>
+          <p class="mono" id="iss-telemetry">A obter posição real da ISS via api.wheretheiss.at...</p>
+        </div>
+        <span class="tag tag-emerald mono" id="iss-distance">Distância a Cascais: -- km</span>
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div id="iss-map" class="map-container"></div>
+      </div>
+
+      <div class="maps-grid">
+        <div class="card">
+          <div class="kpi-label"><span>Tráfego Aéreo Real (ADS-B)</span><span class="tag tag-cyan">Lisboa FIR</span></div>
+          <p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:14px;">
+            Aeronaves em tempo real sobre Cascais, Cabo da Roca e aproximação a Lisboa (LPPT).
+          </p>
+          <a class="btn-primary" href="https://globe.adsbexchange.com/?lat=38.697&lon=-9.422&zoom=9" target="_blank" rel="noopener">Abrir ADS-B Exchange ↗</a>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label"><span>Tráfego Marítimo Real (AIS)</span><span class="tag tag-emerald">Barra do Tejo</span></div>
+          <p style="font-size:0.86rem; color:var(--text-secondary); margin-bottom:14px;">
+            Embarcações em tempo real ao largo de Cascais e entrada do Porto de Lisboa.
+          </p>
+          <a class="btn-primary" href="https://www.marinetraffic.com/en/ais/home/centerx:-9.422/centery:38.697/zoom:10" target="_blank" rel="noopener">Abrir MarineTraffic ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. REDES & FONTES -->
+    <section id="records" class="section-view">
+      <div class="section-header">
+        <div>
+          <h2>Redes Meteorológicas &amp; Integração da Estação</h2>
+          <p>Ligações externas e documentação das fontes reais usadas nesta página</p>
+        </div>
+      </div>
+
+      <div class="maps-grid">
+        <div class="card">
+          <div class="kpi-label"><span>Weather Underground</span><span class="tag tag-amber">PWS</span></div>
+          <p style="color:var(--text-secondary); font-size:0.86rem; margin-bottom:14px;">
+            Consulte a estação CT1CBM na rede Weather Underground em Cascais.
+          </p>
+          <a class="btn-outline" href="https://www.wunderground.com/" target="_blank" rel="noopener">Wunderground ↗</a>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label"><span>PWS Weather</span><span class="tag tag-cyan">Rede PWS</span></div>
+          <p style="color:var(--text-secondary); font-size:0.86rem; margin-bottom:14px;">
+            Dados de estação pessoal partilhados na rede PWS Weather.
+          </p>
+          <a class="btn-outline" href="https://www.pwsweather.com/" target="_blank" rel="noopener">PWS Weather ↗</a>
+        </div>
+
+        <div class="card">
+          <div class="kpi-label"><span>QRZ • CT1CBM</span><span class="tag tag-emerald">Radioamador</span></div>
+          <p style="color:var(--text-secondary); font-size:0.86rem; margin-bottom:14px;">
+            Página de indicativo CT1CBM (IM58IR) e registos de atividade.
+          </p>
+          <a class="btn-outline" href="https://www.qrz.com/db/CT1CBM" target="_blank" rel="noopener">Perfil QRZ ↗</a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer>
+    <span>© 2026 CT1CBM • IM58IR — Cascais, Portugal</span>
+    <span class="mono">clientraw.txt / Open-Meteo • BrandMeister WS • WhereTheISSAt • RainViewer</span>
+  </footer>
+
+  <script>
+    const CASCAIS_LAT = 38.697;
+    const CASCAIS_LON = -9.422;
+
+    const urlInput = document.getElementById('clientraw-url');
+    const savedUrl = localStorage.getItem('ct1cbm_clientraw_url');
+    if (savedUrl) urlInput.value = savedUrl;
+
+    function normalizeUrl(raw) {
+      let u = (raw || '').trim();
+      if (!u) return '';
+      if (/^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(u)) {
+        u = 'https://' + u;
+      }
+      return u;
+    }
+
+    function updateClocks() {
+      const now = new Date();
+      const utc = now.toISOString().substring(11, 19);
+      const local = now.toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour12: false });
+      document.getElementById('live-clocks').textContent = `UTC ${utc} | LISBOA ${local}`;
+    }
+    setInterval(updateClocks, 1000);
+    updateClocks();
+
+    let issMap = null;
+    let radarMap = null;
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.section-view').forEach(s => s.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.target;
+        document.getElementById(target).classList.add('active');
+
+        if (target === 'weather') drawWeatherChart();
+        if (target === 'windy') {
+          initRadarMap();
+          setTimeout(() => radarMap && radarMap.invalidateSize(), 80);
+        }
+        if (target === 'tracking') {
+          initIssMap();
+          setTimeout(() => issMap && issMap.invalidateSize(), 80);
+        }
+      });
+    });
+
+    let weatherState = {
+      hourly: null,
+      daily: null,
+      metric: 'baro',
+      range: '24h',
+      currentHourIdx: 0
+    };
+
+    function degToCompass(deg) {
+      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+      return dirs[Math.round(deg / 22.5) % 16];
+    }
+
+    function wmoToPt(code) {
+      const map = {
+        0: 'Céu limpo', 1: 'Predominantemente limpo', 2: 'Parcialmente nublado', 3: 'Nublado',
+        45: 'Nevoeiro', 48: 'Nevoeiro com geada', 51: 'Chuvisco fraco', 53: 'Chuvisco moderado',
+        55: 'Chuvisco intenso', 61: 'Chuva fraca', 63: 'Chuva moderada', 65: 'Chuva forte',
+        80: 'Aguaceiros fracos', 81: 'Aguaceiros moderados', 82: 'Aguaceiros fortes',
+        95: 'Trovoada', 96: 'Trovoada com granizo'
+      };
+      return map[code] || `Código WMO ${code}`;
+    }
+
+    async function fetchClientRaw(url) {
+      const bust = (u) => u + (u.includes('?') ? '&' : '?') + 't=' + Date.now();
+
+      // 0) Se estiver a correr em servidor local (localhost ou IP local da LXC Proxmox)
+      if (location.protocol.startsWith('http') && !location.hostname.includes('ct1cbm.net')) {
+        try {
+          const res = await fetch(`/proxy-clientraw?url=${encodeURIComponent(bust(url))}`, { cache: 'no-store' });
+          if (res.ok) {
+            const txt = await res.text();
+            if (txt.trim().startsWith('12345')) return { text: txt, via: 'LXC / servidor local' };
+            throw new Error(`Conteúdo não é clientraw válido: "${txt.trim().slice(0, 40)}"`);
+          }
+          const errTxt = await res.text();
+          throw new Error(`Proxy local devolveu erro (${errTxt.trim() || res.status})`);
+        } catch (err) {
+          const isPrivate = location.hostname === 'localhost' || location.hostname === '127.0.0.1' ||
+            /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname);
+          if (isPrivate) throw err;
+        }
+      }
+
+      // 1) Ligação direta (em ct1cbm.net ou com CORS ativo)
+      try {
+        const res = await fetch(bust(url), { cache: 'no-store' });
+        if (res.ok) {
+          const txt = await res.text();
+          if (txt.trim().startsWith('12345')) return { text: txt, via: 'direto' };
+        }
+      } catch (_) {}
+
+      // 2) Proxies alternativos sem API key
+      const attempts = [
+        async () => {
+          const r = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(bust(url))}`);
+          return r.ok ? await r.text() : '';
+        },
+        async () => {
+          const r = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(bust(url))}`);
+          if (!r.ok) return '';
+          const j = await r.json();
+          return j.contents || '';
+        }
+      ];
+
+      for (const fn of attempts) {
+        try {
+          const txt = await fn();
+          if (txt && txt.trim().startsWith('12345')) return { text: txt, via: 'proxy CORS' };
+        } catch (_) {}
+      }
+
+      throw new Error('Bloqueado por CORS');
+    }
+
+    function applyClientRaw(txt, via) {
+      const f = txt.trim().split(/\s+/);
+      if (f[0] !== '12345' || f.length < 75) {
+        throw new Error(`Formato inválido (${f.length} campos).`);
+      }
+
+      const ktToKmh = (k) => (parseFloat(k) * 1.852);
+      const wind = ktToKmh(f[1]);
+      const gust = ktToKmh(f[2]);
+      const dir = parseFloat(f[3]);
+      const temp = parseFloat(f[4]);
+      const hum = parseFloat(f[5]);
+      const baro = parseFloat(f[6]);
+      const rain = parseFloat(f[7]);
+
+      const dew = f[72] !== undefined ? parseFloat(f[72]) : null;
+      const trend = f[50] !== undefined ? parseFloat(f[50]) : null;
+      const uv = f[79] !== undefined ? parseFloat(f[79]) : null;
+      const solar = f[127] !== undefined ? parseFloat(f[127]) : null;
+      const feels = f[130] !== undefined ? parseFloat(f[130]) : temp;
+
+      document.getElementById('kpi-temp').textContent = `${temp.toFixed(1)} °C`;
+      document.getElementById('kpi-feels').textContent = `Sensação: ${feels.toFixed(1)} °C`;
+      if (dew !== null && !isNaN(dew)) {
+        document.getElementById('kpi-dew').textContent = `Orvalho: ${dew.toFixed(1)} °C`;
+      }
+
+      document.getElementById('kpi-baro').textContent = `${baro.toFixed(1)} hPa`;
+      if (trend !== null && !isNaN(trend)) {
+        document.getElementById('kpi-baro-delta').textContent = `Variação 1h: ${trend >= 0 ? '+' : ''}${trend.toFixed(1)} hPa`;
+        document.getElementById('kpi-baro-trend').textContent = Math.abs(trend) < 0.3 ? 'Estável' : (trend > 0 ? 'A subir' : 'A descer');
+      }
+
+      document.getElementById('kpi-wind').textContent = `${wind.toFixed(1)} km/h`;
+      document.getElementById('kpi-gust').textContent = `Rajada: ${gust.toFixed(1)} km/h`;
+      document.getElementById('kpi-wind-dir').textContent = `${degToCompass(dir)} ${Math.round(dir)}°`;
+      document.getElementById('kpi-wind-deg').textContent = `Azimute: ${Math.round(dir)}°`;
+
+      document.getElementById('kpi-hum').textContent = `${Math.round(hum)} %`;
+      document.getElementById('kpi-rain').textContent = `Chuva hoje: ${rain.toFixed(1)} mm`;
+      if (solar !== null && !isNaN(solar)) {
+        document.getElementById('kpi-solar').textContent = `Solar: ${Math.round(solar)} W/m²`;
+      }
+      if (uv !== null && !isNaN(uv)) {
+        document.getElementById('kpi-uv').textContent = `UV ${uv.toFixed(1)}`;
+      }
+
+      const stTime = (f[29] && f[30])
+        ? `${String(f[29]).padStart(2, '0')}:${String(f[30]).padStart(2, '0')}:${String(f[31] || '00').padStart(2, '0')}`
+        : '--:--';
+      const desc = f[49] ? f[49].replace(/_/g, ' ') : 'Leitura em direto da estação';
+      document.getElementById('wmo-desc').textContent = `${desc} (estação às ${stTime})`;
+
+      const labelEl = document.getElementById('weather-source-label');
+      labelEl.style.color = 'var(--accent-emerald)';
+      labelEl.textContent = `Estação CT1CBM (${via}) • Hora estação: ${stTime}`;
+    }
+
+    async function loadWeatherData() {
+      const labelEl = document.getElementById('weather-source-label');
+      const customUrl = normalizeUrl(urlInput.value);
+      urlInput.value = customUrl;
+      if (customUrl) localStorage.setItem('ct1cbm_clientraw_url', customUrl);
+
+      labelEl.style.color = 'var(--accent-amber)';
+      labelEl.textContent = 'A atualizar leituras...';
+
+      const omUrl = `https://api.open-meteo.com/v1/forecast?latitude=${CASCAIS_LAT}&longitude=${CASCAIS_LON}`
+        + `&current=temperature_2m,relative_humidity_2m,apparent_temperature,dew_point_2m,precipitation,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m`
+        + `&hourly=temperature_2m,relative_humidity_2m,pressure_msl,shortwave_radiation,uv_index`
+        + `&daily=temperature_2m_max,temperature_2m_min,uv_index_max,precipitation_sum,wind_gusts_10m_max`
+        + `&past_days=31&forecast_days=1&timezone=Europe%2FLisbon`;
+
+      let openMeteoOk = false;
+      try {
+        const res = await fetch(omUrl);
+        if (res.ok) {
+          const om = await res.json();
+          openMeteoOk = true;
+          weatherState.hourly = om.hourly;
+          weatherState.daily = om.daily;
+
+          const parts = new Intl.DateTimeFormat('sv-SE', {
+            timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit'
+          }).formatToParts(new Date());
+          const getP = t => parts.find(p => p.type === t).value;
+          const currentHourStr = `${getP('year')}-${getP('month')}-${getP('day')}T${getP('hour')}:00`;
+          let idx = om.hourly.time.indexOf(currentHourStr);
+          if (idx === -1) idx = om.hourly.time.length - 1;
+          weatherState.currentHourIdx = idx;
+
+          const c = om.current;
+          const prevBaro = idx > 0 ? om.hourly.pressure_msl[idx - 1] : c.pressure_msl;
+          const baroDiff = (c.pressure_msl - prevBaro).toFixed(1);
+
+          document.getElementById('kpi-temp').textContent = `${c.temperature_2m.toFixed(1)} °C`;
+          document.getElementById('kpi-feels').textContent = `Sensação: ${c.apparent_temperature.toFixed(1)} °C`;
+          document.getElementById('kpi-dew').textContent = `Orvalho: ${c.dew_point_2m.toFixed(1)} °C`;
+          document.getElementById('kpi-baro').textContent = `${c.pressure_msl.toFixed(1)} hPa`;
+          document.getElementById('kpi-baro-delta').textContent = `Variação 1h: ${baroDiff >= 0 ? '+' : ''}${baroDiff} hPa`;
+          document.getElementById('kpi-baro-trend').textContent = Math.abs(baroDiff) < 0.3 ? 'Estável' : (baroDiff > 0 ? 'A subir' : 'A descer');
+          document.getElementById('kpi-wind').textContent = `${c.wind_speed_10m.toFixed(1)} km/h`;
+          document.getElementById('kpi-gust').textContent = `Rajada: ${c.wind_gusts_10m.toFixed(1)} km/h`;
+          document.getElementById('kpi-wind-dir').textContent = `${degToCompass(c.wind_direction_10m)} ${c.wind_direction_10m}°`;
+          document.getElementById('kpi-wind-deg').textContent = `Azimute: ${c.wind_direction_10m}°`;
+          document.getElementById('kpi-hum').textContent = `${c.relative_humidity_2m} %`;
+          document.getElementById('kpi-rain').textContent = `Precip.: ${c.precipitation.toFixed(1)} mm`;
+          document.getElementById('kpi-solar').textContent = `Solar: ${Math.round(om.hourly.shortwave_radiation[idx] ?? 0)} W/m²`;
+          document.getElementById('kpi-uv').textContent = `UV ${(om.hourly.uv_index[idx] ?? 0).toFixed(1)}`;
+          document.getElementById('wmo-desc').textContent = `${wmoToPt(c.weather_code)} (Open-Meteo ${c.time.slice(11, 16)})`;
+
+          const pArr = om.hourly.pressure_msl.slice(0, idx + 1).filter(v => v != null);
+          const pMax = Math.max(...pArr);
+          const pMin = Math.min(...pArr);
+          document.getElementById('kpi-baro-minmax').textContent = `31d: ${pMin.toFixed(0)}/${pMax.toFixed(0)}`;
+
+          const d = om.daily;
+          const maxT = Math.max(...d.temperature_2m_max);
+          const minT = Math.min(...d.temperature_2m_min);
+          const maxG = Math.max(...d.wind_gusts_10m_max);
+          const maxR = Math.max(...d.precipitation_sum);
+          const maxUV = Math.max(...d.uv_index_max);
+          const maxSol = Math.max(...om.hourly.shortwave_radiation.slice(0, idx + 1));
+
+          document.getElementById('extremes-tbody').innerHTML = `
+            <tr><td>Temp. Máxima</td><td class="mono" style="color:var(--accent-rose)">${maxT.toFixed(1)} °C</td><td class="mono">${d.time[d.temperature_2m_max.indexOf(maxT)]}</td></tr>
+            <tr><td>Temp. Mínima</td><td class="mono" style="color:var(--accent-cyan)">${minT.toFixed(1)} °C</td><td class="mono">${d.time[d.temperature_2m_min.indexOf(minT)]}</td></tr>
+            <tr><td>Rajada Máxima</td><td class="mono" style="color:var(--accent-amber)">${maxG.toFixed(1)} km/h</td><td class="mono">${d.time[d.wind_gusts_10m_max.indexOf(maxG)]}</td></tr>
+            <tr><td>Pressão Máx.</td><td class="mono">${pMax.toFixed(1)} hPa</td><td class="mono">Últ. 31d</td></tr>
+            <tr><td>Pressão Mín.</td><td class="mono">${pMin.toFixed(1)} hPa</td><td class="mono">Últ. 31d</td></tr>
+            <tr><td>Chuva Máx. Diária</td><td class="mono">${maxR.toFixed(1)} mm</td><td class="mono">${d.time[d.precipitation_sum.indexOf(maxR)]}</td></tr>
+            <tr><td>Radiação Máx. / UV</td><td class="mono">${Math.round(maxSol)} W/m² • UV ${maxUV.toFixed(1)}</td><td class="mono">Últ. 31d</td></tr>
+          `;
+          drawWeatherChart();
+        }
+      } catch (_) {}
+
+      if (customUrl) {
+        try {
+          const { text, via } = await fetchClientRaw(customUrl);
+          applyClientRaw(text, via);
+          return;
+        } catch (err) {
+          labelEl.style.color = 'var(--accent-rose)';
+          labelEl.textContent = err.message + (openMeteoOk ? ' (a mostrar Open-Meteo)' : '');
+          return;
+        }
+      }
+
+      if (openMeteoOk) {
+        labelEl.style.color = 'var(--accent-cyan)';
+        labelEl.textContent = `Open-Meteo Live (Cascais ${CASCAIS_LAT}°N, ${CASCAIS_LON}°W)`;
+      }
+    }
+
+    function drawWeatherChart() {
+      const canvas = document.getElementById('weatherChart');
+      if (!canvas || !canvas.offsetParent || !weatherState.hourly) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const width = canvas.clientWidth;
+      const height = 250;
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const h = weatherState.hourly;
+      const end = weatherState.currentHourIdx + 1;
+      const countMap = { '6h': 6, '24h': 24, '7d': 168, '31d': end };
+      const count = countMap[weatherState.range] || 24;
+      const start = Math.max(0, end - count);
+
+      const meta = {
+        baro:  { key: 'pressure_msl', title: 'Pressão Atmosférica', unit: 'hPa', color: '#38bdf8' },
+        temp:  { key: 'temperature_2m', title: 'Temperatura', unit: '°C', color: '#f59e0b' },
+        hum:   { key: 'relative_humidity_2m', title: 'Humidade Relativa', unit: '%', color: '#10b981' },
+        solar: { key: 'shortwave_radiation', title: 'Radiação Solar', unit: 'W/m²', color: '#f43f5e' }
+      }[weatherState.metric];
+
+      const vals = h[meta.key].slice(start, end);
+      const times = h.time.slice(start, end);
+
+      document.getElementById('chart-title').textContent = `${meta.title} — ${weatherState.range.toUpperCase()} (${meta.unit})`;
+      document.getElementById('chart-subtitle').textContent = `${times[0].replace('T', ' ')} até ${times[times.length - 1].replace('T', ' ')} (${vals.length} leituras reais)`;
+
+      const pad = { top: 18, right: 16, bottom: 30, left: 52 };
+      const plotW = width - pad.left - pad.right;
+      const plotH = height - pad.top - pad.bottom;
+
+      const minV = Math.min(...vals);
+      const maxV = Math.max(...vals);
+      const margin = (maxV - minV) === 0 ? 1 : (maxV - minV) * 0.1;
+      const yMin = minV - margin;
+      const yMax = maxV + margin;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '11px JetBrains Mono, monospace';
+
+      for (let i = 0; i <= 4; i++) {
+        const y = pad.top + (plotH / 4) * i;
+        const label = (yMax - ((yMax - yMin) / 4) * i).toFixed(meta.key === 'shortwave_radiation' ? 0 : 1);
+        ctx.beginPath(); ctx.moveTo(pad.left, y); ctx.lineTo(width - pad.right, y); ctx.stroke();
+        ctx.fillText(label, 4, y + 4);
+      }
+
+      const pts = vals.map((v, i) => ({
+        x: pad.left + (plotW / Math.max(1, vals.length - 1)) * i,
+        y: pad.top + plotH - ((v - yMin) / (yMax - yMin)) * plotH
+      }));
+
+      const grad = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom);
+      grad.addColorStop(0, meta.color + '44');
+      grad.addColorStop(1, meta.color + '00');
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, height - pad.bottom);
+      pts.forEach(p => ctx.lineTo(p.x, p.y));
+      ctx.lineTo(pts[pts.length - 1].x, height - pad.bottom);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      ctx.beginPath();
+      pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+      ctx.strokeStyle = meta.color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#64748b';
+      [0, Math.floor(times.length / 2), times.length - 1].forEach((tIdx, pos) => {
+        const txt = weatherState.range === '6h' || weatherState.range === '24h'
+          ? times[tIdx].slice(11, 16)
+          : times[tIdx].slice(5, 10);
+        const xPos = pos === 0 ? pad.left : (pos === 1 ? pad.left + plotW / 2 - 16 : width - pad.right - 34);
+        ctx.fillText(txt, xPos, height - 8);
+      });
+    }
+
+    document.querySelectorAll('#metric-selector .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#metric-selector .pill-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        weatherState.metric = btn.dataset.metric;
+        drawWeatherChart();
+      });
+    });
+
+    document.querySelectorAll('#range-selector .pill-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#range-selector .pill-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        weatherState.range = btn.dataset.range;
+        drawWeatherChart();
+      });
+    });
+
+    document.getElementById('reload-weather-btn').addEventListener('click', loadWeatherData);
+    urlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadWeatherData(); });
+    window.addEventListener('resize', drawWeatherChart);
+    loadWeatherData();
+    setInterval(loadWeatherData, 30000);
+
+    let selectedTG = '268';
+    let dmrPackets = 0;
+    const dmrLogEl = document.getElementById('dmr-log');
+    const dmrBadge = document.getElementById('dmr-conn-badge');
+
+    function appendDmrLog(text, color = '#94a3b8') {
+      const time = new Date().toLocaleTimeString('pt-PT', { hour12: false });
+      const line = document.createElement('div');
+      line.className = 'log-line';
+      line.style.color = color;
+      line.textContent = `[${time}] ${text}`;
+      dmrLogEl.prepend(line);
+      while (dmrLogEl.children.length > 80) dmrLogEl.removeChild(dmrLogEl.lastChild);
+    }
+
+    function matchesFilter(dst) {
+      const dstStr = String(dst);
+      if (selectedTG === 'ALL') return true;
+      if (selectedTG === 'ALL_PT') return dstStr.startsWith('268');
+      return dstStr === selectedTG;
+    }
+
+    function connectBrandMeister() {
+      if (typeof io === 'undefined') {
+        dmrBadge.textContent = 'ERRO SOCKET.IO';
+        dmrBadge.className = 'tag tag-rose';
+        appendDmrLog('Biblioteca Socket.IO não carregada.', '#f43f5e');
+        return;
+      }
+
+      const socket = io('https://api.brandmeister.network', {
+        path: '/lh/socket.io',
+        transports: ['websocket']
+      });
+
+      socket.on('connect', () => {
+        dmrBadge.textContent = 'LIGADO EM DIRETO';
+        dmrBadge.className = 'tag tag-emerald';
+        socket.emit('join', 'everything');
+        appendDmrLog('Ligação real estabelecida com BrandMeister LastHeard.', '#10b981');
+      });
+
+      socket.on('disconnect', () => {
+        dmrBadge.textContent = 'DESLIGADO';
+        dmrBadge.className = 'tag tag-rose';
+        appendDmrLog('Ligação ao servidor BrandMeister perdida.', '#f43f5e');
+      });
+
+      socket.on('connect_error', (err) => {
+        dmrBadge.textContent = 'ERRO DE LIGAÇÃO';
+        dmrBadge.className = 'tag tag-rose';
+        appendDmrLog(`Falha na ligação WebSocket: ${err.message}`, '#f43f5e');
+      });
+
+      socket.on('mqtt', (raw) => {
+        let data;
+        try {
+          data = typeof raw === 'string' ? JSON.parse(raw) : raw;
+          if (data.payload && typeof data.payload === 'string') data = JSON.parse(data.payload);
+        } catch { return; }
+
+        dmrPackets++;
+        document.getElementById('dmr-pkt-count').textContent = `${dmrPackets} eventos na rede`;
+
+        const dst = data.DestinationID;
+        if (!matchesFilter(dst)) return;
+
+        const call = data.SourceCall || data.SourceID || '---';
+        const name = data.SourceName ? ` (${data.SourceName})` : '';
+        const link = data.LinkCall || data.LinkID || 'Rede';
+        const ev = data.Event || 'TX';
+        const dur = data.TotalTime ? ` • ${data.TotalTime}s` : '';
+
+        document.getElementById('active-tg-source').textContent = `${call}${name} → TG ${dst}`;
+        document.getElementById('active-tg-meta').textContent = `Via: ${link} | Evento: ${ev}${dur}`;
+        appendDmrLog(`${call}${name} → TG ${dst} [${link}] (${ev}${dur})`, ev.includes('Start') ? '#38bdf8' : '#e2e8f0');
+      });
+    }
+
+    document.querySelectorAll('#tg-grid .tg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('#tg-grid .tg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        selectedTG = btn.dataset.tg;
+        const label = selectedTG.startsWith('ALL') ? btn.dataset.name : `TG ${selectedTG} • ${btn.dataset.name}`;
+        document.getElementById('active-tg-title').textContent = label;
+        document.getElementById('active-tg-source').textContent = 'A aguardar transmissão real neste filtro...';
+        appendDmrLog(`Filtro alterado para ${label}.`, '#f59e0b');
+      });
+    });
+
+    document.getElementById('clear-dmr-log').addEventListener('click', () => {
+      dmrLogEl.innerHTML = '';
+    });
+
+    connectBrandMeister();
+
+    let radarLayer = null;
+    function initRadarMap() {
+      if (radarMap) return;
+      radarMap = L.map('radar-map').setView([39.5, -8.5], 6);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 18
+      }).addTo(radarMap);
+      L.circleMarker([CASCAIS_LAT, CASCAIS_LON], { radius: 6, color: '#10b981', fillOpacity: 0.9 })
+        .bindPopup('CT1CBM • Cascais (IM58IR)').addTo(radarMap);
+      loadRainViewer();
+    }
+
+    async function loadRainViewer() {
+      try {
+        const res = await fetch('https://api.rainviewer.com/public/weather-maps.json');
+        const data = await res.json();
+        const frames = data.radar && data.radar.past;
+        if (!frames || !frames.length) return;
+        const latest = frames[frames.length - 1];
+        if (radarLayer) radarMap.removeLayer(radarLayer);
+        radarLayer = L.tileLayer(`${data.host}${latest.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+          opacity: 0.68,
+          zIndex: 10
+        }).addTo(radarMap);
+        const dt = new Date(latest.time * 1000).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' });
+        document.getElementById('radar-timestamp').textContent = `Radar real: ${dt}`;
+      } catch {
+        document.getElementById('radar-timestamp').textContent = 'Radar indisponível';
+      }
+    }
+    document.getElementById('refresh-radar-btn').addEventListener('click', loadRainViewer);
+
+    let issMarker = null;
+    let issPath = null;
+    const issTrail = [];
+
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function initIssMap() {
+      if (issMap) return;
+      issMap = L.map('iss-map').setView([CASCAIS_LAT, CASCAIS_LON], 3);
+      L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+        maxZoom: 18
+      }).addTo(issMap);
+      L.circleMarker([CASCAIS_LAT, CASCAIS_LON], { radius: 6, color: '#10b981', fillOpacity: 0.9 })
+        .bindPopup('Estação CT1CBM • Cascais').addTo(issMap);
+      issPath = L.polyline([], { color: '#38bdf8', weight: 2, dashArray: '5,5' }).addTo(issMap);
+      updateISS();
+    }
+
+    async function updateISS() {
+      try {
+        const res = await fetch('https://api.wheretheiss.at/v1/satellites/25544');
+        if (!res.ok) return;
+        const d = await res.json();
+        const dist = haversineKm(CASCAIS_LAT, CASCAIS_LON, d.latitude, d.longitude);
+        const vis = d.visibility === 'daylight' ? 'Luz Solar' : 'Eclipse';
+
+        document.getElementById('iss-telemetry').textContent =
+          `LAT: ${d.latitude.toFixed(2)}° | LON: ${d.longitude.toFixed(2)}° | ALT: ${d.altitude.toFixed(1)} km | VEL: ${Math.round(d.velocity)} km/h | ${vis}`;
+        document.getElementById('iss-distance').textContent = `Distância a Cascais: ${Math.round(dist)} km`;
+
+        if (issMap) {
+          const pos = [d.latitude, d.longitude];
+          issTrail.push(pos);
+          if (issTrail.length > 120) issTrail.shift();
+          issPath.setLatLngs(issTrail);
+
+          if (!issMarker) {
+            issMarker = L.circleMarker(pos, { radius: 8, color: '#f43f5e', fillColor: '#f43f5e', fillOpacity: 0.9 })
+              .bindPopup('ISS (ZARYA)').addTo(issMap);
+            issMap.setView(pos, 3);
+          } else {
+            issMarker.setLatLng(pos);
+          }
+        }
+      } catch (_) {}
+    }
+
+    setInterval(updateISS, 4000);
+    updateISS();
+  </script>
+</body>
+</html>
